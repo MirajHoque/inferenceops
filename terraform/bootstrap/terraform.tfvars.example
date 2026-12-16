@@ -1,0 +1,12 @@
+subscription_id      = "00000000-0000-0000-0000-000000000000"
+location             = "koreacentral"
+storage_account_name = "stinferenceopstfstate"
+
+# Optional overrides
+# project                      = "inferenceops"
+# soft_delete_retention_days   = 14
+# state_version_retention_days = 90
+# enable_delete_lock           = true
+# tags = {
+#   owner = "miraj"
+# }

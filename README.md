@@ -5,7 +5,7 @@ LiteLLM routes requests to the Gemini API and automatically falls back to a loca
 Secrets come from Key Vault via Workload Identity, CI/CD runs on GitHub Actions with OIDC (no stored
 cloud credentials), and Grafana, Loki and Prometheus provide observability.
 
-> **Status:** work in progress, built in phases. See the [Roadmap](#roadmap).
+> **Status:** work in progress, built in phases.
 
 ---
 
@@ -18,9 +18,6 @@ cloud credentials), and Grafana, Loki and Prometheus provide observability.
 - [Getting started](#getting-started)
 - [Demo](#demo)
 - [Design decisions](#design-decisions)
-- [Cost](#cost)
-- [Production considerations](#production-considerations)
-- [Roadmap](#roadmap)
 
 ---
 
@@ -33,8 +30,8 @@ InferenceOps puts a single OpenAI-compatible API in front of multiple LLM backen
   hits a rate limit, requests keep working.
 
 Clients include **Open WebUI** (chat UI) and a custom **Go AI agent**. Everything runs on a
-single-node AKS cluster that fits an Azure for Students subscription (4 vCPU, no GPU, $100 credit),
-and the whole environment can be destroyed and recreated with Terraform.
+single-node AKS cluster sized for a small budget (4 vCPU, CPU-only inference), and the whole
+environment can be destroyed and recreated with Terraform.
 
 ## Architecture
 
@@ -114,7 +111,69 @@ tflint --chdir=<dir>                        # linting (default rules)
 
 ### Provisioning
 
-_Added in the **Bootstrap** and **Foundation** phases._
+All resources are deployed to **`koreacentral`**, a region where AKS, x86 B-series VMs, the
+PostgreSQL Burstable tier and the Gemini API are all available.
+
+Sign in first:
+
+```sh
+az login
+az account show --query '{name:name, id:id}' -o table
+```
+
+#### 1. Bootstrap the remote state backend (once)
+
+`terraform/bootstrap` creates the storage that holds Terraform state for every environment. It is
+applied once, keeps its own state locally, and is **never destroyed** with the environments.
+
+```sh
+cd terraform/bootstrap
+cp terraform.tfvars.example terraform.tfvars   # set subscription_id and storage_account_name
+
+# Storage account names are globally unique: check yours is free
+az storage account check-name --name <storage_account_name> --query nameAvailable
+
+terraform init
+terraform plan -out=tfplan
+terraform apply tfplan
+terraform output
+```
+
+Each environment points at this storage in the `backend` block of its `version.tf`, with its own
+`key`:
+
+```hcl
+terraform {
+  backend "azurerm" {
+    resource_group_name  = "rg-inferenceops-tfstate"
+    storage_account_name = "stinferenceopstfstate"
+    container_name       = "tfstate"
+    key                  = "dev/terraform.tfstate"
+    use_azuread_auth     = true
+  }
+}
+```
+
+Encryption at rest is always on in Azure Storage, and the backend locks state with a blob lease, so
+no extra settings are needed for either.
+
+It creates:
+
+| Resource | Name | Notes |
+|----------|------|-------|
+| Resource group | `rg-inferenceops-tfstate` | `CanNotDelete` lock |
+| Storage account | `stinferenceopstfstate` (set in `terraform.tfvars`) | Standard LRS, TLS 1.2, HTTPS only, no public blobs, shared keys disabled, infrastructure encryption |
+| Blob settings | | Versioning, 14-day soft delete for blobs and containers, old versions expire after 90 days |
+| Blob container | `tfstate` | Private |
+| Role assignment | Storage Blob Data Contributor | For the identity that ran the apply, so Terraform can use Entra ID auth |
+
+Keep `terraform/bootstrap/terraform.tfstate` safe (it is git-ignored). If it is lost, the backend
+keeps working; the bootstrap resources just need to be re-imported before they can be changed with
+Terraform.
+
+#### 2. Dev environment
+
+_Added in the **Foundation** phase._
 
 ## Demo
 
@@ -123,8 +182,8 @@ failover, Grafana dashboard under k6 load._
 
 ## Design decisions
 
-- **Phased delivery.** The project is built in small, reviewable phases (see [Roadmap](#roadmap)),
-  each with its own definition of done.
+- **Phased delivery.** The project is built in small, reviewable phases, each with its own
+  definition of done.
 - **Quality gates.** `terraform fmt`, `terraform validate` and TFLint can run locally and run in CI
   on every pull request.
 - **No secrets in git.** `.gitignore` excludes state, `*.tfvars`, backend configs and saved plans;
@@ -132,28 +191,26 @@ failover, Grafana dashboard under k6 load._
 - **Provider lock file is committed** (`.terraform.lock.hcl`) so local runs and CI use the same
   provider versions.
 
+### Remote state (Bootstrap)
+
+- **Bootstrap uses local state.** Its job is to create the remote backend, so it cannot store its
+  state there before the backend exists (a chicken-and-egg problem). It is small, rarely changes,
+  and its local state file can be rebuilt with `terraform import` if needed.
+- **Bootstrap is never destroyed with the environments.** The dev environment is destroyed and
+  recreated often to save cost; its state must survive that. Keeping the backend in its own
+  resource group, with its own lifecycle, means `terraform destroy` in `environments/dev` can
+  never delete the state it depends on. A `CanNotDelete` lock and `prevent_destroy` add two more
+  guards against accidents.
+- **Entra ID instead of storage keys.** Shared-key access is disabled on the storage account;
+  Terraform authenticates with your Azure login (`use_azuread_auth = true`) and access is granted by
+  RBAC. There is no long-lived secret to leak, and GitHub Actions will use the same model with
+  OIDC.
+- **Versioning plus soft delete.** Every state write keeps the previous version, and deleted blobs
+  or containers can be recovered for 14 days, so a corrupted or deleted state file can be restored.
+- **Fixed, explicit storage account name.** The name is set in `terraform.tfvars` rather than
+  generated, so each environment can write its backend settings directly in its `backend` block,
+  with no generated config files. Storage account names are global across Azure, so the name is
+  checked with `az storage account check-name` first. The name is not a secret: access requires an
+  Entra ID login with the right role.
+
 _More decisions are added in each phase._
-
-## Cost
-
-_Detailed breakdown added in the **Polish** phase._ Target: stay well within the $100 Azure for
-Students credit by using the AKS Free tier, a single B-series node, the smallest burstable PostgreSQL
-tier, a budget alert, and destroying the dev environment when it is not in use.
-
-## Production considerations
-
-_Added in the **Polish** phase._ Topics include multi-node and zone-redundant node pools, GPU node
-pools, private cluster and private endpoints, GitOps with ArgoCD, HA PostgreSQL, and WAF/ingress
-hardening.
-
-## Roadmap
-
-- [x] **Scaffold**: repository structure, README skeleton, .gitignore
-- [ ] **Bootstrap**: remote state backend (Storage Account with versioning and soft delete)
-- [ ] **Foundation**: Terraform modules (network, AKS, ACR, Key Vault, PostgreSQL) and dev environment
-- [ ] **Pipeline**: GitHub OIDC federation and Terraform workflow (plan on PR, apply on main)
-- [ ] **Gateway**: Ollama, LiteLLM (Gemini + fallback), Open WebUI, ingress
-- [ ] **Agent**: Go agent container, Helm chart, app workflow
-- [ ] **Insight**: Alloy, Loki, Prometheus, Grafana dashboard as code, k6 load test
-- [ ] **Polish**: final docs, architecture diagram, runbook, repo-wide review
-- [ ] **v2**: GitOps with ArgoCD
