@@ -39,6 +39,8 @@ crash.log
 crash.*.log
 
 # NOTE: .terraform.lock.hcl is intentionally committed (pins provider versions).
+# Only root configurations (bootstrap, environments) commit it; reusable modules don't.
+terraform/modules/**/.terraform.lock.hcl
 
 # =============================================================================
 # Secrets & credentials
