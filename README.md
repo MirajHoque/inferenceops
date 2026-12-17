@@ -131,7 +131,10 @@ and is **never destroyed** with the environments.
 
 ```sh
 cd terraform/bootstrap
-cp terraform.tfvars.example terraform.tfvars   # set subscription_id, storage_account_name, github_repository
+cp terraform.tfvars.example terraform.tfvars   # set subscription_id, storage_account_name, github_*
+
+# GitHub OIDC token subjects include the numeric owner and repository IDs
+gh api repos/<owner>/<repo> --jq '"github_owner_id = \(.owner.id)\ngithub_repository_id = \(.id)"'
 
 # Storage account names are globally unique: check yours is free
 az storage account check-name --name <storage_account_name> --query nameAvailable
@@ -319,7 +322,8 @@ failover, Grafana dashboard under k6 load._
 ### CI/CD (Pipeline)
 
 - **OIDC federation, no stored credentials.** GitHub Actions exchanges its short-lived OIDC token for
-  an Entra ID token. The federated credentials only trust this repository's pull requests, pushes to
+  an Entra ID token. The federated credentials match GitHub's subject format, which includes the
+  numeric owner and repository IDs, and only trust this repository's pull requests, pushes to
   `main` and the `dev` environment, so a workflow in any other repository or branch cannot sign in.
   The GitHub secrets hold only IDs, which are kept as secrets so they are masked in public logs.
 - **Environment-scoped secrets.** Secrets and variables live in the `dev` environment, not at
