@@ -97,7 +97,7 @@ variable "postgres_version" {
 variable "postgres_sku_name" {
   description = "PostgreSQL compute SKU"
   type        = string
-  default     = "B_Standard_B1ms"
+  default     = "B_Standard_B2ats_v2"
 }
 
 variable "tags" {

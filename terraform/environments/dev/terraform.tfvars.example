@@ -7,7 +7,7 @@ name_suffix     = "ab12"
 # aks_node_count     = 1
 # kubernetes_version = null
 # postgres_version   = "16"
-# postgres_sku_name  = "B_Standard_B1ms"
+# postgres_sku_name  = "B_Standard_B2ats_v2"
 # tags = {
 #   owner = "miraj"
 # }
