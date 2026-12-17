@@ -32,7 +32,7 @@ resource "azurerm_postgresql_flexible_server" "this" {
 
   tags = var.tags
 
-  # The DNS zone must be linked to the VNet before the server is created.
+  # The DNS zone must be linked to the VNet before the server is created
   depends_on = [azurerm_private_dns_zone_virtual_network_link.this]
 
   lifecycle {

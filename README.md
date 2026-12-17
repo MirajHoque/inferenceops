@@ -98,6 +98,7 @@ inferenceops/
 | [Terraform](https://developer.hashicorp.com/terraform/install) ≥ 1.9 | Infrastructure |
 | [Azure CLI](https://learn.microsoft.com/cli/azure/install-azure-cli) | Authentication, checks |
 | [TFLint](https://github.com/terraform-linters/tflint) | Terraform linting |
+| [GitHub CLI](https://cli.github.com/) | Setting repository secrets and variables for CI |
 | [kubelogin](https://azure.github.io/kubelogin/) | Entra ID sign-in for kubectl (`az aks install-cli` installs it) |
 | [kubectl](https://kubernetes.io/docs/tasks/tools/) and [Helm](https://helm.sh/docs/intro/install/) | Cluster access and deployments |
 
@@ -122,14 +123,15 @@ az login
 az account show --query '{name:name, id:id}' -o table
 ```
 
-#### 1. Bootstrap the remote state backend (once)
+#### 1. Bootstrap the remote state backend and CI identity (once)
 
-`terraform/bootstrap` creates the storage that holds Terraform state for every environment. It is
-applied once, keeps its own state locally, and is **never destroyed** with the environments.
+`terraform/bootstrap` creates the storage that holds Terraform state for every environment and the
+identity GitHub Actions uses to sign in to Azure. It is applied once, keeps its own state locally,
+and is **never destroyed** with the environments.
 
 ```sh
 cd terraform/bootstrap
-cp terraform.tfvars.example terraform.tfvars   # set subscription_id and storage_account_name
+cp terraform.tfvars.example terraform.tfvars   # set subscription_id, storage_account_name, github_repository
 
 # Storage account names are globally unique: check yours is free
 az storage account check-name --name <storage_account_name> --query nameAvailable
@@ -167,6 +169,9 @@ It creates:
 | Blob settings | | Versioning, 14-day soft delete for blobs and containers, old versions expire after 90 days |
 | Blob container | `tfstate` | Private |
 | Role assignment | Storage Blob Data Contributor | For the identity that ran the apply, so Terraform can use Entra ID auth |
+| App registration + service principal | `app-inferenceops-github-actions` | Identity for GitHub Actions; no client secret |
+| Federated credentials | `github-pull-request`, `github-main-branch`, `github-environment` | Trust GitHub OIDC tokens for pull requests, pushes to `main` and the `dev` environment of this repository only |
+| Role assignments (CI) | Contributor, Role Based Access Control Administrator (conditional), Storage Blob Data Contributor | The RBAC administrator role is restricted by a condition to the five roles dev assigns |
 
 Keep `terraform/bootstrap/terraform.tfstate` safe (it is git-ignored). If it is lost, the backend
 keeps working; the bootstrap resources just need to be re-imported before they can be changed with
@@ -179,7 +184,7 @@ state in the bootstrap backend (`key = "dev/terraform.tfstate"`).
 
 ```sh
 cd terraform/environments/dev
-cp terraform.tfvars.example terraform.tfvars   # set subscription_id and name_suffix
+cp terraform.tfvars.example terraform.tfvars   # set subscription_id, name_suffix, admin_object_ids
 
 terraform init
 terraform plan -out=tfplan
@@ -211,6 +216,38 @@ terraform destroy
 terraform apply
 ```
 
+#### 3. CI/CD with GitHub Actions
+
+[`.github/workflows/terraform.yml`](.github/workflows/terraform.yml) runs on changes under
+`terraform/**`:
+
+| Trigger | Jobs |
+|---------|------|
+| Pull request to `main` | `validate` (fmt, validate, TFLint) → `plan`, posted as a PR comment |
+| Push to `main` (merge) | `validate` → `plan` → `apply`, which waits for approval in the `dev` environment |
+| Manual (`workflow_dispatch`) | Same as a push, from `main` |
+
+One-time setup after applying bootstrap:
+
+```sh
+# Values from the bootstrap outputs
+cd terraform/bootstrap
+CLIENT_ID=$(terraform output -raw github_actions_client_id)
+TENANT_ID=$(terraform output -raw tenant_id)
+CI_OBJECT_ID=$(terraform output -raw github_actions_object_id)
+SUBSCRIPTION_ID=$(az account show --query id -o tsv)
+MY_OBJECT_ID=$(az ad signed-in-user show --query id -o tsv)
+
+# Repository secrets and variables (not credentials: OIDC needs no client secret)
+gh secret set AZURE_CLIENT_ID       --body "$CLIENT_ID"
+gh secret set AZURE_TENANT_ID       --body "$TENANT_ID"
+gh secret set AZURE_SUBSCRIPTION_ID --body "$SUBSCRIPTION_ID"
+gh secret set TF_ADMIN_OBJECT_IDS   --body "[\"$MY_OBJECT_ID\",\"$CI_OBJECT_ID\"]"
+gh variable set TF_NAME_SUFFIX      --body "<your name_suffix>"
+```
+
+Then, in the repository on GitHub: **Settings → Environments → New environment → `dev`**, enable
+**Required reviewers** and add yourself. The apply job pauses until a reviewer approves it.
 ## Demo
 
 _Added in the **Gateway**, **Agent** and **Insight** phases: chat in Open WebUI, Gemini → Ollama
@@ -275,5 +312,27 @@ failover, Grafana dashboard under k6 load._
 - **Handling RBAC propagation.** New role assignments take a short time to apply, so the Key Vault
   secret waits 60 seconds after its role assignment (`time_sleep`) instead of failing the first
   apply.
+
+### CI/CD (Pipeline)
+
+- **OIDC federation, no stored credentials.** GitHub Actions exchanges its short-lived OIDC token for
+  an Entra ID token. The federated credentials only trust this repository's pull requests, pushes to
+  `main` and the `dev` environment, so a workflow in any other repository or branch cannot sign in.
+  The GitHub secrets hold only IDs, which are kept as secrets so they are masked in public logs.
+- **Constrained role assignment rights.** Dev creates role assignments (AcrPull, Key Vault access,
+  cluster admin), so CI needs to assign roles. Instead of Owner or User Access Administrator, CI gets
+  Role Based Access Control Administrator with a condition that only allows those five roles.
+- **Apply behind a human approval.** Merging to `main` plans again and waits in the `dev`
+  environment until a reviewer approves. Apply is skipped when the plan has no changes.
+- **No plan artifact.** A saved plan contains secret values (such as the generated PostgreSQL
+  password), and artifacts of a public repository can be downloaded, so the apply job re-plans from
+  the same commit instead of reusing the PR's plan file.
+- **Stable admin role assignments.** Dev grants cluster admin and Key Vault access to an explicit
+  `admin_object_ids` list (you and the CI identity) instead of "whoever runs Terraform", so local
+  and CI runs produce the same plan.
+- **Plan comment hygiene.** The PR comment is updated in place on each push (one comment per PR),
+  and subscription, tenant and client IDs are replaced with `***` before posting.
+- **Serialized runs.** A concurrency group ensures only one Terraform run touches dev at a time, and
+  a running apply is never cancelled.
 
 _More decisions are added in each phase._

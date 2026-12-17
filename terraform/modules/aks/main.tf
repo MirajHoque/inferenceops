@@ -23,7 +23,7 @@ resource "azurerm_kubernetes_cluster" "this" {
   oidc_issuer_enabled       = true
   workload_identity_enabled = true
 
-  # Mounts Key Vault secrets into pods through the Secrets Store CSI driver.
+  # Mounts Key Vault secrets into pods through the Secrets Store CSI driver
   key_vault_secrets_provider {
     secret_rotation_enabled = true
   }

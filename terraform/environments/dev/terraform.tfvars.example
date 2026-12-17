@@ -2,6 +2,11 @@ subscription_id = "00000000-0000-0000-0000-000000000000"
 location        = "koreacentral"
 name_suffix     = "ab12"
 
+admin_object_ids = [
+  "00000000-0000-0000-0000-000000000000",
+  "00000000-0000-0000-0000-000000000000",
+]
+
 # Optional overrides
 # aks_node_vm_size   = "Standard_B2s_v2"
 # aks_node_count     = 1

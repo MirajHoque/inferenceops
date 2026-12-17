@@ -63,6 +63,22 @@ variable "enable_delete_lock" {
   default     = true
 }
 
+variable "github_repository" {
+  description = "GitHub repository"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repository))
+    error_message = "github_repository must be in the form owner/name"
+  }
+}
+
+variable "github_environment" {
+  description = "GitHub environment"
+  type        = string
+  default     = "dev"
+}
+
 variable "tags" {
   description = "Extra tags merged into the default tags on every resource"
   type        = map(string)

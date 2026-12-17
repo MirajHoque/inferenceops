@@ -1,7 +1,3 @@
-# -----------------------------------------------------------------------------
-# Remote state backend for InferenceOps.
-# -----------------------------------------------------------------------------
-
 data "azurerm_client_config" "current" {}
 
 resource "azurerm_resource_group" "tfstate" {
@@ -93,4 +89,80 @@ resource "azurerm_management_lock" "tfstate" {
     azurerm_storage_management_policy.tfstate,
     azurerm_role_assignment.state_blob_contributor,
   ]
+}
+
+# -----------------------------------------------------------------------------
+# GitHub Actions identity (OIDC)
+# -----------------------------------------------------------------------------
+
+data "azuread_client_config" "current" {}
+
+resource "azuread_application" "github_actions" {
+  display_name = local.github_app_name
+  owners       = [data.azuread_client_config.current.object_id]
+}
+
+resource "azuread_service_principal" "github_actions" {
+  client_id = azuread_application.github_actions.client_id
+  owners    = [data.azuread_client_config.current.object_id]
+}
+
+# Trust GitHub's OIDC tokens for this repository
+resource "azuread_application_federated_identity_credential" "github" {
+  for_each = local.github_oidc_subjects
+
+  application_id = azuread_application.github_actions.id
+  display_name   = "github-${each.key}"
+  description    = "GitHub Actions: ${each.value}"
+  audiences      = ["api://AzureADTokenExchange"]
+  issuer         = "https://token.actions.githubusercontent.com"
+  subject        = each.value
+}
+
+resource "azurerm_role_assignment" "github_contributor" {
+  scope                = "/subscriptions/${var.subscription_id}"
+  role_definition_name = "Contributor"
+  principal_id         = azuread_service_principal.github_actions.object_id
+}
+
+data "azurerm_role_definition" "github_assignable" {
+  for_each = toset(local.github_assignable_roles)
+
+  name  = each.value
+  scope = "/subscriptions/${var.subscription_id}"
+}
+
+resource "azurerm_role_assignment" "github_rbac_admin" {
+  scope                = "/subscriptions/${var.subscription_id}"
+  role_definition_name = "Role Based Access Control Administrator"
+  principal_id         = azuread_service_principal.github_actions.object_id
+  condition_version    = "2.0"
+  condition            = <<-EOT
+    (
+      (
+        !(ActionMatches{'Microsoft.Authorization/roleAssignments/write'})
+      )
+      OR
+      (
+        @Request[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${join(", ", [for r in data.azurerm_role_definition.github_assignable : r.role_definition_id])}}
+      )
+    )
+    AND
+    (
+      (
+        !(ActionMatches{'Microsoft.Authorization/roleAssignments/delete'})
+      )
+      OR
+      (
+        @Resource[Microsoft.Authorization/roleAssignments:RoleDefinitionId] ForAnyOfAnyValues:GuidEquals {${join(", ", [for r in data.azurerm_role_definition.github_assignable : r.role_definition_id])}}
+      )
+    )
+  EOT
+}
+
+# Read and write Terraform state
+resource "azurerm_role_assignment" "github_state_blob_contributor" {
+  scope                = azurerm_storage_account.tfstate.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azuread_service_principal.github_actions.object_id
 }
