@@ -9,12 +9,12 @@
 *.tfstate.*
 .terraform.tfstate.lock.info
 
-# Variable files may contain secrets. Commit *.tfvars.example instead.
+# Variable files may contain secrets. Commit *.tfvars.example instead
 *.tfvars
 *.tfvars.json
 !*.tfvars.example
 
-# Partial backend configs (environment-specific). Commit *.hcl.example instead.
+# Partial backend configs (environment-specific). Commit *.hcl.example instead
 *.backend.hcl
 backend.hcl
 
@@ -38,8 +38,7 @@ terraform.rc
 crash.log
 crash.*.log
 
-# NOTE: .terraform.lock.hcl is intentionally committed (pins provider versions).
-# Only root configurations (bootstrap, environments) commit it; reusable modules don't.
+# Lock files are committed for root configurations only, not for modules
 terraform/modules/**/.terraform.lock.hcl
 
 # =============================================================================

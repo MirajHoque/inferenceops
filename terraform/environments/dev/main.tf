@@ -83,7 +83,7 @@ resource "azurerm_role_assignment" "aks_network_contributor" {
   principal_id         = module.aks.principal_id
 }
 
-# Nodes pull images from ACR with the kubelet identity.
+# Nodes pull images from ACR with the kubelet identity
 resource "azurerm_role_assignment" "aks_acr_pull" {
   scope                            = module.acr.id
   role_definition_name             = "AcrPull"
@@ -91,17 +91,20 @@ resource "azurerm_role_assignment" "aks_acr_pull" {
   skip_service_principal_aad_check = true
 }
 
-# Cluster admin for whoever runs Terraform
 resource "azurerm_role_assignment" "aks_cluster_admin" {
+  for_each = toset(var.admin_object_ids)
+
   scope                = module.aks.id
   role_definition_name = "Azure Kubernetes Service RBAC Cluster Admin"
-  principal_id         = data.azurerm_client_config.current.object_id
+  principal_id         = each.value
 }
 
 resource "azurerm_role_assignment" "kv_secrets_officer" {
+  for_each = toset(var.admin_object_ids)
+
   scope                = module.keyvault.id
   role_definition_name = "Key Vault Secrets Officer"
-  principal_id         = data.azurerm_client_config.current.object_id
+  principal_id         = each.value
 }
 
 # -----------------------------------------------------------------------------

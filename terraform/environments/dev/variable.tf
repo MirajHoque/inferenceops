@@ -100,6 +100,16 @@ variable "postgres_sku_name" {
   default     = "B_Standard_B2ats_v2"
 }
 
+variable "admin_object_ids" {
+  description = "Object IDs of the users and service principals"
+  type        = list(string)
+
+  validation {
+    condition     = length(var.admin_object_ids) > 0 && alltrue([for id in var.admin_object_ids : can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", id))])
+    error_message = "admin_object_ids must contain at least one object ID (GUID)"
+  }
+}
+
 variable "tags" {
   description = "Extra tags merged into the default tags on every resource"
   type        = map(string)

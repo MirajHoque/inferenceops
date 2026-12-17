@@ -1,12 +1,14 @@
 subscription_id      = "00000000-0000-0000-0000-000000000000"
 location             = "koreacentral"
 storage_account_name = "stinferenceopstfstate"
+github_repository    = "github-user/inferenceops"
 
 # Optional overrides
 # project                      = "inferenceops"
 # soft_delete_retention_days   = 14
 # state_version_retention_days = 90
 # enable_delete_lock           = true
+# github_environment           = "dev"
 # tags = {
 #   owner = "miraj"
 # }
