@@ -2,6 +2,8 @@ subscription_id      = "00000000-0000-0000-0000-000000000000"
 location             = "koreacentral"
 storage_account_name = "stinferenceopstfstate"
 github_repository    = "github-user/inferenceops"
+github_owner_id      = 12345678
+github_repository_id = 123456789
 
 # Optional overrides
 # project                      = "inferenceops"

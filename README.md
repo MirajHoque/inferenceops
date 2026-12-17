@@ -131,7 +131,10 @@ and is **never destroyed** with the environments.
 
 ```sh
 cd terraform/bootstrap
-cp terraform.tfvars.example terraform.tfvars   # set subscription_id, storage_account_name, github_repository
+cp terraform.tfvars.example terraform.tfvars   # set subscription_id, storage_account_name, github_*
+
+# GitHub OIDC token subjects include the numeric owner and repository IDs
+gh api repos/<owner>/<repo> --jq '"github_owner_id = \(.owner.id)\ngithub_repository_id = \(.id)"'
 
 # Storage account names are globally unique: check yours is free
 az storage account check-name --name <storage_account_name> --query nameAvailable
@@ -223,11 +226,14 @@ terraform apply
 
 | Trigger | Jobs |
 |---------|------|
-| Pull request to `main` | `validate` (fmt, validate, TFLint) → `plan`, posted as a PR comment |
-| Push to `main` (merge) | `validate` → `plan` → `apply`, which waits for approval in the `dev` environment |
+| Pull request to `main` | `validate` (fmt, validate, TFLint) → `plan` (after approval), posted as a PR comment |
+| Push to `main` (merge) | `validate` → `plan` → `apply`, each Azure job after approval in the `dev` environment |
 | Manual (`workflow_dispatch`) | Same as a push, from `main` |
 
-One-time setup after applying bootstrap:
+One-time setup after applying bootstrap. First, in the repository on GitHub:
+**Settings → Environments → New environment → `dev`**, enable **Required reviewers** and add
+yourself. Leave deployment branches unrestricted so pull requests can use the environment. Then store
+the secrets and the variable in that environment:
 
 ```sh
 # Values from the bootstrap outputs
@@ -238,16 +244,16 @@ CI_OBJECT_ID=$(terraform output -raw github_actions_object_id)
 SUBSCRIPTION_ID=$(az account show --query id -o tsv)
 MY_OBJECT_ID=$(az ad signed-in-user show --query id -o tsv)
 
-# Repository secrets and variables (not credentials: OIDC needs no client secret)
-gh secret set AZURE_CLIENT_ID       --body "$CLIENT_ID"
-gh secret set AZURE_TENANT_ID       --body "$TENANT_ID"
-gh secret set AZURE_SUBSCRIPTION_ID --body "$SUBSCRIPTION_ID"
-gh secret set TF_ADMIN_OBJECT_IDS   --body "[\"$MY_OBJECT_ID\",\"$CI_OBJECT_ID\"]"
-gh variable set TF_NAME_SUFFIX      --body "<your name_suffix>"
+# Environment secrets and variables (not credentials: OIDC needs no client secret)
+gh secret set AZURE_CLIENT_ID       --env dev --body "$CLIENT_ID"
+gh secret set AZURE_TENANT_ID       --env dev --body "$TENANT_ID"
+gh secret set AZURE_SUBSCRIPTION_ID --env dev --body "$SUBSCRIPTION_ID"
+gh secret set TF_ADMIN_OBJECT_IDS   --env dev --body "[\"$MY_OBJECT_ID\",\"$CI_OBJECT_ID\"]"
+gh variable set TF_NAME_SUFFIX      --env dev --body "<your name_suffix>"
 ```
 
-Then, in the repository on GitHub: **Settings → Environments → New environment → `dev`**, enable
-**Required reviewers** and add yourself. The apply job pauses until a reviewer approves it.
+The plan and apply jobs both run in the `dev` environment and pause until a reviewer approves them.
+
 ## Demo
 
 _Added in the **Gateway**, **Agent** and **Insight** phases: chat in Open WebUI, Gemini → Ollama
@@ -316,14 +322,18 @@ failover, Grafana dashboard under k6 load._
 ### CI/CD (Pipeline)
 
 - **OIDC federation, no stored credentials.** GitHub Actions exchanges its short-lived OIDC token for
-  an Entra ID token. The federated credentials only trust this repository's pull requests, pushes to
+  an Entra ID token. The federated credentials match GitHub's subject format, which includes the
+  numeric owner and repository IDs, and only trust this repository's pull requests, pushes to
   `main` and the `dev` environment, so a workflow in any other repository or branch cannot sign in.
   The GitHub secrets hold only IDs, which are kept as secrets so they are masked in public logs.
+- **Environment-scoped secrets.** Secrets and variables live in the `dev` environment, not at
+  repository level, so only jobs that run in that environment (and pass its approval) can read them.
 - **Constrained role assignment rights.** Dev creates role assignments (AcrPull, Key Vault access,
   cluster admin), so CI needs to assign roles. Instead of Owner or User Access Administrator, CI gets
   Role Based Access Control Administrator with a condition that only allows those five roles.
-- **Apply behind a human approval.** Merging to `main` plans again and waits in the `dev`
-  environment until a reviewer approves. Apply is skipped when the plan has no changes.
+- **Human approval before Azure access.** Plan and apply both run in the `dev` environment and wait
+  until a reviewer approves, on pull requests and after merging to `main`. Apply is skipped when the
+  plan has no changes.
 - **No plan artifact.** A saved plan contains secret values (such as the generated PostgreSQL
   password), and artifacts of a public repository can be downloaded, so the apply job re-plans from
   the same commit instead of reusing the PR's plan file.

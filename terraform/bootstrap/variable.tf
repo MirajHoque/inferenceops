@@ -73,6 +73,16 @@ variable "github_repository" {
   }
 }
 
+variable "github_owner_id" {
+  description = "Numeric ID of the GitHub repository owner"
+  type        = number
+}
+
+variable "github_repository_id" {
+  description = "Numeric ID of the GitHub repository"
+  type        = number
+}
+
 variable "github_environment" {
   description = "GitHub environment"
   type        = string
