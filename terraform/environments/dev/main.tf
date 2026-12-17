@@ -135,3 +135,72 @@ resource "azurerm_key_vault_secret" "postgres_admin_password" {
 
   depends_on = [time_sleep.kv_rbac_propagation]
 }
+
+# -----------------------------------------------------------------------------
+# Gateway: workload identities, generated secrets and the Open WebUI database
+# -----------------------------------------------------------------------------
+
+# One identity per workload
+resource "azurerm_user_assigned_identity" "workload" {
+  for_each = local.workload_service_accounts
+
+  name                = "id-${local.name}-${each.key}"
+  resource_group_name = azurerm_resource_group.this.name
+  location            = azurerm_resource_group.this.location
+  tags                = local.tags
+}
+
+resource "azurerm_federated_identity_credential" "workload" {
+  for_each = local.workload_service_accounts
+
+  name                      = "aks-${each.key}"
+  user_assigned_identity_id = azurerm_user_assigned_identity.workload[each.key].id
+  audience                  = ["api://AzureADTokenExchange"]
+  issuer                    = module.aks.oidc_issuer_url
+  subject                   = "system:serviceaccount:${local.gateway_namespace}:${each.value}"
+}
+
+resource "azurerm_role_assignment" "workload_kv_secrets_user" {
+  for_each = local.workload_service_accounts
+
+  scope                = module.keyvault.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.workload[each.key].principal_id
+}
+
+resource "random_password" "litellm_master_key" {
+  length  = 40
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "litellm_master_key" {
+  name         = "litellm-master-key"
+  value        = "sk-${random_password.litellm_master_key.result}"
+  key_vault_id = module.keyvault.id
+  content_type = "api-key"
+  tags         = local.tags
+
+  depends_on = [time_sleep.kv_rbac_propagation]
+}
+
+resource "random_password" "open_webui_secret_key" {
+  length  = 48
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "open_webui_secret_key" {
+  name         = "open-webui-secret-key"
+  value        = random_password.open_webui_secret_key.result
+  key_vault_id = module.keyvault.id
+  content_type = "session-signing-key"
+  tags         = local.tags
+
+  depends_on = [time_sleep.kv_rbac_propagation]
+}
+
+resource "azurerm_postgresql_flexible_server_database" "open_webui" {
+  name      = "openwebui"
+  server_id = module.postgres.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+}

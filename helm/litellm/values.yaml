@@ -1,0 +1,65 @@
+azure:
+  tenantId: ""
+  keyVaultName: ""
+  clientId: ""
+
+litellm:
+  image:
+    pullPolicy: IfNotPresent
+
+  serviceAccount:
+    create: false
+    name: litellm
+
+  masterkeySecretName: litellm-secrets
+  masterkeySecretKey: PROXY_MASTER_KEY
+  environmentSecrets:
+    - litellm-secrets
+
+  volumes:
+    - name: secrets-store
+      csi:
+        driver: secrets-store.csi.k8s.io
+        readOnly: true
+        volumeAttributes:
+          secretProviderClass: litellm
+  volumeMounts:
+    - name: secrets-store
+      mountPath: /mnt/secrets-store
+      readOnly: true
+
+  db:
+    deployStandalone: false
+    useExisting: false
+  migrationJob:
+    enabled: false
+
+  proxy_config:
+    model_list:
+      - model_name: gemini-flash
+        litellm_params:
+          model: gemini/gemini-3.5-flash-lite
+          api_key: os.environ/GEMINI_API_KEY
+      - model_name: qwen2.5-0.5b
+        litellm_params:
+          model: ollama_chat/qwen2.5:0.5b
+          api_base: http://ollama.llm.svc.cluster.local:11434
+    router_settings:
+      num_retries: 1
+      timeout: 120
+      # Any Gemini error (outage, rate limit, bad key) is retried on Ollama
+      fallbacks:
+        - gemini-flash:
+            - qwen2.5-0.5b
+    general_settings:
+      master_key: os.environ/PROXY_MASTER_KEY
+
+  securityContext:
+    allowPrivilegeEscalation: false
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 1Gi

@@ -1,0 +1,10 @@
+apiVersion: v2
+name: litellm
+description: LiteLLM gateway with Gemini as primary and Ollama as fallback
+type: application
+version: 0.1.0
+dependencies:
+  - name: litellm-helm
+    alias: litellm
+    version: 1.110.4
+    repository: oci://ghcr.io/berriai

@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: open-webui-config
+data:
+  DATABASE_TYPE: postgresql
+  DATABASE_HOST: {{ required "postgres.host is required" .Values.postgres.host | quote }}
+  DATABASE_PORT: "5432"
+  DATABASE_NAME: {{ .Values.postgres.database | quote }}
+  DATABASE_USER: {{ required "postgres.user is required" .Values.postgres.user | quote }}
+  VECTOR_DB: pgvector
