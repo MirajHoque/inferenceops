@@ -99,6 +99,26 @@ jobs:
             echo "::notice::Dev environment is not running, skipping image push and deploy"
           fi
 
+      # A merge that touches both terraform/** and apps/** starts both workflows at once.
+      # Wait for the terraform apply to create what the agent needs before deploying.
+      - name: Wait for the agent's Terraform resources
+        if: steps.cluster.outputs.exists == 'true'
+        env:
+          SUFFIX: ${{ vars.TF_NAME_SUFFIX }}
+        run: |
+          ready() {
+            az identity show -g "$RESOURCE_GROUP" -n id-inferenceops-dev-agent --query id -o tsv >/dev/null 2>&1 &&
+              [ "$(az identity federated-credential list -g "$RESOURCE_GROUP" --identity-name id-inferenceops-dev-agent --query 'length(@)' -o tsv 2>/dev/null)" -gt 0 ] &&
+              az keyvault secret show --vault-name "kv-inferenceops-dev-${SUFFIX}" -n agent-jwt-secret --query id -o tsv >/dev/null 2>&1
+          }
+          for i in $(seq 1 40); do
+            if ready; then exit 0; fi
+            echo "Waiting for terraform apply to create the agent identity and JWT secret ($i/40)"
+            sleep 30
+          done
+          echo "::error::Agent identity or agent-jwt-secret not found after 20 minutes. Run the terraform workflow first."
+          exit 1
+
       - name: Resolve Azure resource names
         if: steps.cluster.outputs.exists == 'true'
         env:
@@ -140,6 +160,9 @@ jobs:
 
       - uses: azure/use-kubelogin@v1
         if: steps.cluster.outputs.exists == 'true'
+        env:
+          # Used to look up the latest kubelogin release on GitHub
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Get cluster credentials
         if: steps.cluster.outputs.exists == 'true'
