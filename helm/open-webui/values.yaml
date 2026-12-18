@@ -54,6 +54,7 @@ open-webui:
     parentRefs:
       - name: public
         namespace: envoy-gateway-system
+        sectionName: http
     timeouts:
       request: 300s
 

@@ -1,0 +1,162 @@
+name: app
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "helm/agent/**"
+      - ".github/workflows/app.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/**"
+      - "helm/agent/**"
+      - ".github/workflows/app.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-dev
+  cancel-in-progress: false
+
+env:
+  APP_DIR: apps/agent
+  CHART_DIR: helm/agent
+  IMAGE_NAME: agent
+  RESOURCE_GROUP: rg-inferenceops-dev
+  AKS_NAME: aks-inferenceops-dev
+  NAMESPACE: llm
+
+jobs:
+  build:
+    name: Build (vet, test, lint, image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ env.APP_DIR }}/go.mod
+          cache-dependency-path: ${{ env.APP_DIR }}/go.sum
+
+      - name: go vet and test
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "gofmt needed"; exit 1; }
+          go vet ./...
+          go test ./...
+
+      - uses: azure/setup-helm@v5
+
+      - name: helm lint
+        run: |
+          helm lint "$CHART_DIR" \
+            --set image.repository=example.azurecr.io/agent --set image.tag=ci \
+            --set azure.tenantId=t --set azure.keyVaultName=kv --set azure.clientId=c \
+            --set postgres.host=h --set postgres.user=u
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: docker build
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          push: false
+          build-args: |
+            VERSION=${{ github.sha }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    name: Push and deploy (dev)
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment: dev
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Check that dev exists
+        id: cluster
+        run: |
+          if az aks show -g "$RESOURCE_GROUP" -n "$AKS_NAME" --query id -o tsv >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dev environment is not running, skipping image push and deploy"
+          fi
+
+      - name: Resolve Azure resource names
+        if: steps.cluster.outputs.exists == 'true'
+        env:
+          SUFFIX: ${{ vars.TF_NAME_SUFFIX }}
+          TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+        run: |
+          pg_name="psql-inferenceops-dev-${SUFFIX}"
+          {
+            echo "ACR_NAME=acrinferenceopsdev${SUFFIX}"
+            echo "ACR_LOGIN_SERVER=$(az acr show -n "acrinferenceopsdev${SUFFIX}" --query loginServer -o tsv)"
+            echo "KEY_VAULT_NAME=kv-inferenceops-dev-${SUFFIX}"
+            echo "PG_HOST=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$pg_name" --query fullyQualifiedDomainName -o tsv)"
+            echo "PG_USER=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$pg_name" --query administratorLogin -o tsv)"
+            echo "AGENT_CLIENT_ID=$(az identity show -g "$RESOURCE_GROUP" -n id-inferenceops-dev-agent --query clientId -o tsv)"
+            echo "TENANT_ID=${TENANT_ID}"
+          } >> "$GITHUB_ENV"
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.cluster.outputs.exists == 'true'
+
+      - name: Log in to ACR
+        if: steps.cluster.outputs.exists == 'true'
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Build and push image
+        if: steps.cluster.outputs.exists == 'true'
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ env.APP_DIR }}
+          push: true
+          tags: ${{ env.ACR_LOGIN_SERVER }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          build-args: |
+            VERSION=${{ github.sha }}
+            REVISION=${{ github.sha }}
+          cache-from: type=gha
+
+      - uses: azure/setup-helm@v5
+        if: steps.cluster.outputs.exists == 'true'
+
+      - uses: azure/use-kubelogin@v1
+        if: steps.cluster.outputs.exists == 'true'
+
+      - name: Get cluster credentials
+        if: steps.cluster.outputs.exists == 'true'
+        run: |
+          az aks get-credentials -g "$RESOURCE_GROUP" -n "$AKS_NAME" --overwrite-existing
+          kubelogin convert-kubeconfig -l azurecli
+
+      - name: helm upgrade
+        if: steps.cluster.outputs.exists == 'true'
+        run: |
+          helm upgrade --install agent "$CHART_DIR" -n "$NAMESPACE" --create-namespace \
+            --wait --timeout 5m \
+            --set image.repository="$ACR_LOGIN_SERVER/$IMAGE_NAME" \
+            --set image.tag="$GITHUB_SHA" \
+            --set azure.tenantId="$TENANT_ID" \
+            --set azure.keyVaultName="$KEY_VAULT_NAME" \
+            --set azure.clientId="$AGENT_CLIENT_ID" \
+            --set postgres.host="$PG_HOST" \
+            --set postgres.user="$PG_USER"
+          kubectl -n "$NAMESPACE" get pods -l app.kubernetes.io/name=agent

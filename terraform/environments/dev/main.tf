@@ -204,3 +204,29 @@ resource "azurerm_postgresql_flexible_server_database" "open_webui" {
   charset   = "UTF8"
   collation = "en_US.utf8"
 }
+
+# -----------------------------------------------------------------------------
+# Agent: JWT signing secret and database
+# -----------------------------------------------------------------------------
+
+resource "random_password" "agent_jwt_secret" {
+  length  = 48
+  special = false
+}
+
+resource "azurerm_key_vault_secret" "agent_jwt_secret" {
+  name         = "agent-jwt-secret"
+  value        = random_password.agent_jwt_secret.result
+  key_vault_id = module.keyvault.id
+  content_type = "jwt-signing-key"
+  tags         = local.tags
+
+  depends_on = [time_sleep.kv_rbac_propagation]
+}
+
+resource "azurerm_postgresql_flexible_server_database" "agent" {
+  name      = "todo"
+  server_id = module.postgres.id
+  charset   = "UTF8"
+  collation = "en_US.utf8"
+}

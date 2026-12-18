@@ -72,3 +72,8 @@ output "open_webui_database_name" {
   description = "PostgreSQL database used by Open WebUI"
   value       = azurerm_postgresql_flexible_server_database.open_webui.name
 }
+
+output "agent_database_name" {
+  description = "PostgreSQL database used by the todo agent"
+  value       = azurerm_postgresql_flexible_server_database.agent.name
+}
