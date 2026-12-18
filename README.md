@@ -30,6 +30,12 @@ PostgreSQL server inside the VNet, and pods read their secrets from Key Vault wi
 identities. GitHub Actions signs in to Azure through Entra ID (OIDC) to apply Terraform, push images
 to the Container Registry and deploy with Helm.
 
+### Azure resources
+
+The dev resource group after `terraform apply`:
+
+![Resources in rg-inferenceops-dev](assets/azure-resources.png)
+
 ## Tech stack
 
 | Area | Tools |
@@ -51,7 +57,7 @@ inferenceops/
 │   └── environments/dev/   # composes the modules
 ├── helm/                   # envoy-gateway, ollama, litellm, open-webui, agent
 ├── apps/agent/             # Go todo app with AI agent + Dockerfile
-├── assets/                # architecture diagram
+├── assets/                # architecture diagram, screenshots
 └── .github/workflows/      # terraform.yml, app.yml
 ```
 
