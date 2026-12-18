@@ -3,7 +3,7 @@
 Self-hosted LLM gateway platform on Azure Kubernetes Service, fully provisioned with Terraform.
 LiteLLM routes requests to the Gemini API and automatically falls back to a local Ollama model.
 Secrets come from Key Vault via Workload Identity, CI/CD runs on GitHub Actions with OIDC (no stored
-cloud credentials), and Grafana, Loki and Prometheus provide observability.
+cloud credentials).
 
 > **Status:** work in progress, built in phases.
 
@@ -47,7 +47,6 @@ flowchart LR
         webui --> litellm[LiteLLM gateway]
         agent --> litellm
         litellm -->|fallback| ollama[Ollama<br/>Qwen2.5 0.5B]
-        obs[Alloy · Loki · Prometheus · Grafana]
     end
     litellm -->|primary| gemini[(Gemini API)]
     kv[(Azure Key Vault)] -. Workload Identity + CSI .-> litellm
@@ -72,8 +71,6 @@ flowchart LR
 | UI / clients | Open WebUI, Go agent |
 | Identity & secrets | Entra ID Workload Identity, Key Vault CSI driver, GitHub OIDC federation |
 | CI/CD | GitHub Actions |
-| Observability | Grafana Alloy, Loki, Prometheus, Grafana |
-| Load testing | k6 |
 | Quality gates | terraform fmt/validate, TFLint |
 
 ## Repository structure
@@ -85,12 +82,10 @@ inferenceops/
 │   ├── modules/                # network, aks, acr, keyvault, postgres
 │   └── environments/
 │       └── dev/                # composes modules, azurerm remote backend
-├── helm/                       # envoy-gateway, litellm, ollama, open-webui, agent, observability
+├── helm/                       # envoy-gateway, litellm, ollama, open-webui, agent
 ├── apps/
 │   └── agent/                  # Go agent + Dockerfile
-├── loadtest/                   # k6 scripts
 ├── .github/workflows/          # terraform.yml, app.yml
-├── docs/                       # diagrams, screenshots, runbook
 └── README.md
 ```
 
@@ -431,8 +426,6 @@ new image tagged with the commit SHA and rolls it out:
 az acr repository show-tags -n <acr-name> --repository agent -o table
 kubectl -n llm get pods -l app.kubernetes.io/name=agent -o jsonpath='{.items[0].spec.containers[0].image}'; echo
 ```
-
-_The Insight phase adds a Grafana dashboard under k6 load._
 
 ## Design decisions
 

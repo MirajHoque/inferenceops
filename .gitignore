@@ -73,10 +73,8 @@ apps/**/dist/
 coverage.*
 
 # =============================================================================
-# Load testing / tooling output
+# Tooling output
 # =============================================================================
-loadtest/results/
-loadtest/*.json.out
 .infracost/
 infracost-*.json
 
@@ -89,3 +87,8 @@ infracost-*.json
 *.swp
 .DS_Store
 Thumbs.db
+
+# =============================================================================
+# Local-only docs (diagrams, screenshots, notes)
+# =============================================================================
+docs/
