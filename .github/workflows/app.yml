@@ -170,6 +170,14 @@ jobs:
           az aks get-credentials -g "$RESOURCE_GROUP" -n "$AKS_NAME" --overwrite-existing
           kubelogin convert-kubeconfig -l azurecli
 
+      - name: Check that the Gateway is installed
+        if: steps.cluster.outputs.exists == 'true'
+        run: |
+          if ! kubectl -n envoy-gateway-system get gateway public >/dev/null 2>&1; then
+            echo "::error::Gateway 'public' not found. Install the Gateway phase charts first (README, 4. Gateway), then re-run this workflow."
+            exit 1
+          fi
+
       - name: helm upgrade
         if: steps.cluster.outputs.exists == 'true'
         run: |
