@@ -1,0 +1,32 @@
+image:
+  repository: ""
+  tag: ""
+  pullPolicy: IfNotPresent
+
+azure:
+  tenantId: ""
+  keyVaultName: ""
+  clientId: ""
+
+postgres:
+  host: ""
+  user: ""
+  database: todo
+
+llm:
+  baseUrl: http://litellm.llm.svc.cluster.local:4000
+  model: gemini-flash
+
+route:
+  gatewayName: public
+  gatewayNamespace: envoy-gateway-system
+  listener: todo
+  # Agent replies may wait for the CPU fallback model
+  requestTimeout: 150s
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi

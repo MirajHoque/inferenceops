@@ -6,12 +6,14 @@ metadata:
 spec:
   gatewayClassName: envoy
   listeners:
-    - name: http
+    {{- range .Values.listeners }}
+    - name: {{ .name }}
       protocol: HTTP
-      port: 80
+      port: {{ .port }}
       allowedRoutes:
         namespaces:
           from: Selector
           selector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.routeNamespace }}
+              kubernetes.io/metadata.name: {{ $.Values.routeNamespace }}
+    {{- end }}

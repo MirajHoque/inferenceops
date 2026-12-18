@@ -14,8 +14,5 @@ spec:
             {{- toYaml .Values.envoyProxy.resources | nindent 12 }}
       envoyService:
         type: LoadBalancer
-        annotations:
-          # TCP health probe
-          service.beta.kubernetes.io/port_80_health-probe_protocol: tcp
         loadBalancerSourceRanges:
           {{- required "allowedSourceRanges must list at least one CIDR" (.Values.allowedSourceRanges | default nil) | toYaml | nindent 10 }}

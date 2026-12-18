@@ -16,6 +16,7 @@ locals {
   workload_service_accounts = {
     litellm    = "litellm"
     open-webui = "open-webui"
+    agent      = "agent"
   }
 
   tags = merge(

@@ -2,6 +2,13 @@ allowedSourceRanges: []
 
 routeNamespace: llm
 
+# One HTTP listener per app: Open WebUI on 80, the todo agent on 8080
+listeners:
+  - name: http
+    port: 80
+  - name: todo
+    port: 8080
+
 envoyProxy:
   resources:
     requests:
