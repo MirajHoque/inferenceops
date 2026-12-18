@@ -273,7 +273,9 @@ under `apps/**` and `helm/agent/**`:
 
 `deploy` uses the same OIDC identity and `dev` environment as Terraform. It looks up the ACR, Key
 Vault, PostgreSQL and identity names from Azure, and skips the push and deploy when the dev
-environment is not running.
+environment is not running. When one merge changes both Terraform and the app, both workflows start
+together: `deploy` waits up to 20 minutes for the Terraform apply to create the agent identity and
+its JWT secret before it deploys.
 
 #### 4. Gateway (Helm)
 
