@@ -1,0 +1,65 @@
+azure:
+  tenantId: ""
+  keyVaultName: ""
+  clientId: ""
+
+postgres:
+  host: ""
+  user: ""
+  database: openwebui
+
+open-webui:
+  ollama:
+    enabled: false
+  pipelines:
+    enabled: false
+  websocket:
+    enabled: false
+
+  openaiBaseApiUrl: http://litellm.llm.svc.cluster.local:4000/v1
+  openaiApiKey: ""
+  openaiApiKeyExistingSecret: open-webui-secrets
+  openaiApiKeyExistingSecretKey: OPENAI_API_KEY
+
+  serviceAccount:
+    enable: true
+    create: false
+    name: open-webui
+
+  extraEnvFrom:
+    - configMapRef:
+        name: open-webui-config
+    - secretRef:
+        name: open-webui-secrets
+
+  volumes:
+    - name: secrets-store
+      csi:
+        driver: secrets-store.csi.k8s.io
+        readOnly: true
+        volumeAttributes:
+          secretProviderClass: open-webui
+  volumeMounts:
+    container:
+      - name: secrets-store
+        mountPath: /mnt/secrets-store
+        readOnly: true
+
+  persistence:
+    enabled: true
+    size: 2Gi
+
+  route:
+    enabled: true
+    parentRefs:
+      - name: public
+        namespace: envoy-gateway-system
+    timeouts:
+      request: 300s
+
+  resources:
+    requests:
+      cpu: 100m
+      memory: 768Mi
+    limits:
+      memory: 2Gi

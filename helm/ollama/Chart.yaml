@@ -1,0 +1,9 @@
+apiVersion: v2
+name: ollama
+description: Ollama serving a small CPU model as the LiteLLM fallback
+type: application
+version: 0.1.0
+dependencies:
+  - name: ollama
+    version: 1.98.0
+    repository: https://helm.otwld.com

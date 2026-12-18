@@ -1,0 +1,29 @@
+ollama:
+  fullnameOverride: ollama
+
+  ollama:
+    models:
+      pull:
+        - qwen2.5:0.5b
+
+  extraEnv:
+    - name: OLLAMA_KEEP_ALIVE
+      value: "24h"
+    - name: OLLAMA_NUM_PARALLEL
+      value: "1"
+    - name: OLLAMA_MAX_LOADED_MODELS
+      value: "1"
+
+  persistentVolume:
+    enabled: true
+    size: 5Gi
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+
+  serviceAccount:
+    automount: false

@@ -11,6 +11,13 @@ locals {
   key_vault_name = "kv-${local.name}-${var.name_suffix}"
   postgres_name  = "psql-${local.name}-${var.name_suffix}"
 
+  # Kubernetes namespace and service accounts of the gateway workloads
+  gateway_namespace = "llm"
+  workload_service_accounts = {
+    litellm    = "litellm"
+    open-webui = "open-webui"
+  }
+
   tags = merge(
     {
       project     = var.project

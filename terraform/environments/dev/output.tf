@@ -47,3 +47,28 @@ output "postgres_admin_password_secret" {
   description = "Name of the Key Vault secret"
   value       = azurerm_key_vault_secret.postgres_admin_password.name
 }
+
+output "tenant_id" {
+  description = "Entra ID tenant of the Key Vault and workload identities"
+  value       = data.azurerm_client_config.current.tenant_id
+}
+
+output "postgres_administrator_login" {
+  description = "Administrator login of the PostgreSQL server"
+  value       = module.postgres.administrator_login
+}
+
+output "gateway_namespace" {
+  description = "Kubernetes namespace of the gateway workloads"
+  value       = local.gateway_namespace
+}
+
+output "workload_identity_client_ids" {
+  description = "Client IDs of the workload identities, by workload"
+  value       = { for k, v in azurerm_user_assigned_identity.workload : k => v.client_id }
+}
+
+output "open_webui_database_name" {
+  description = "PostgreSQL database used by Open WebUI"
+  value       = azurerm_postgresql_flexible_server_database.open_webui.name
+}
