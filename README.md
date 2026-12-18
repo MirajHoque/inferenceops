@@ -22,23 +22,13 @@ Secrets live in Azure Key Vault and reach pods through Workload Identity.
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    user([User]) --> gw[Envoy Gateway]
-    subgraph AKS["AKS · 1 node"]
-        gw -->|:80| webui[Open WebUI]
-        gw -->|:8080| agent[Todo app + agent]
-        webui --> litellm[LiteLLM]
-        agent --> litellm
-        litellm -->|fallback| ollama[Ollama<br/>Qwen2.5 0.5B]
-    end
-    litellm -->|primary| gemini[(Gemini API)]
-    webui --> pg[(PostgreSQL<br/>pgvector)]
-    agent --> pg
-    kv[(Key Vault)] -. Workload Identity .-> AKS
-    acr[(Container Registry)] -. images .-> AKS
-    gha[GitHub Actions] -. OIDC .-> azure[[Azure]]
-```
+![InferenceOps architecture](assets/architecture.png)
+
+Users reach Open WebUI and the todo app through Envoy Gateway on AKS. Both call LiteLLM, which sends
+requests to the Gemini API and falls back to Ollama in the cluster. Data stays in a private
+PostgreSQL server inside the VNet, and pods read their secrets from Key Vault with managed
+identities. GitHub Actions signs in to Azure through Entra ID (OIDC) to apply Terraform, push images
+to the Container Registry and deploy with Helm.
 
 ## Tech stack
 
@@ -61,6 +51,7 @@ inferenceops/
 │   └── environments/dev/   # composes the modules
 ├── helm/                   # envoy-gateway, ollama, litellm, open-webui, agent
 ├── apps/agent/             # Go todo app with AI agent + Dockerfile
+├── assets/                # architecture diagram
 └── .github/workflows/      # terraform.yml, app.yml
 ```
 

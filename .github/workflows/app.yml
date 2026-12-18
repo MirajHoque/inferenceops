@@ -18,10 +18,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: app-dev
-  cancel-in-progress: false
-
 env:
   APP_DIR: apps/agent
   CHART_DIR: helm/agent
@@ -76,7 +72,11 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: dev
+    concurrency:
+      group: app-dev
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -99,8 +99,6 @@ jobs:
             echo "::notice::Dev environment is not running, skipping image push and deploy"
           fi
 
-      # A merge that touches both terraform/** and apps/** starts both workflows at once.
-      # Wait for the terraform apply to create what the agent needs before deploying.
       - name: Wait for the agent's Terraform resources
         if: steps.cluster.outputs.exists == 'true'
         env:
@@ -108,7 +106,7 @@ jobs:
         run: |
           ready() {
             az identity show -g "$RESOURCE_GROUP" -n id-inferenceops-dev-agent --query id -o tsv >/dev/null 2>&1 &&
-              [ "$(az identity federated-credential list -g "$RESOURCE_GROUP" --identity-name id-inferenceops-dev-agent --query 'length(@)' -o tsv 2>/dev/null)" -gt 0 ] &&
+              [ "$(az identity federated-credential list -g "$RESOURCE_GROUP" --identity-name id-inferenceops-dev-agent --query 'length(@)' -o tsv 2>/dev/null || echo 0)" -gt 0 ] &&
               az keyvault secret show --vault-name "kv-inferenceops-dev-${SUFFIX}" -n agent-jwt-secret --query id -o tsv >/dev/null 2>&1
           }
           for i in $(seq 1 40); do
@@ -125,14 +123,23 @@ jobs:
           SUFFIX: ${{ vars.TF_NAME_SUFFIX }}
           TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
         run: |
+          # Plain assignments so a failed lookup stops the step (bash -e)
+          acr_name="acrinferenceopsdev${SUFFIX}"
           pg_name="psql-inferenceops-dev-${SUFFIX}"
+          acr_login_server=$(az acr show -n "$acr_name" --query loginServer -o tsv)
+          pg_host=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$pg_name" --query fullyQualifiedDomainName -o tsv)
+          pg_user=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$pg_name" --query administratorLogin -o tsv)
+          agent_client_id=$(az identity show -g "$RESOURCE_GROUP" -n id-inferenceops-dev-agent --query clientId -o tsv)
+          for v in SUFFIX TENANT_ID acr_login_server pg_host pg_user agent_client_id; do
+            [ -n "${!v}" ] || { echo "::error::$v is empty"; exit 1; }
+          done
           {
-            echo "ACR_NAME=acrinferenceopsdev${SUFFIX}"
-            echo "ACR_LOGIN_SERVER=$(az acr show -n "acrinferenceopsdev${SUFFIX}" --query loginServer -o tsv)"
+            echo "ACR_NAME=${acr_name}"
+            echo "ACR_LOGIN_SERVER=${acr_login_server}"
             echo "KEY_VAULT_NAME=kv-inferenceops-dev-${SUFFIX}"
-            echo "PG_HOST=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$pg_name" --query fullyQualifiedDomainName -o tsv)"
-            echo "PG_USER=$(az postgres flexible-server show -g "$RESOURCE_GROUP" -n "$pg_name" --query administratorLogin -o tsv)"
-            echo "AGENT_CLIENT_ID=$(az identity show -g "$RESOURCE_GROUP" -n id-inferenceops-dev-agent --query clientId -o tsv)"
+            echo "PG_HOST=${pg_host}"
+            echo "PG_USER=${pg_user}"
+            echo "AGENT_CLIENT_ID=${agent_client_id}"
             echo "TENANT_ID=${TENANT_ID}"
           } >> "$GITHUB_ENV"
 
@@ -161,7 +168,6 @@ jobs:
       - uses: azure/use-kubelogin@v1
         if: steps.cluster.outputs.exists == 'true'
         env:
-          # Used to look up the latest kubelogin release on GitHub
           GITHUB_TOKEN: ${{ github.token }}
 
       - name: Get cluster credentials
@@ -174,7 +180,7 @@ jobs:
         if: steps.cluster.outputs.exists == 'true'
         run: |
           if ! kubectl -n envoy-gateway-system get gateway public >/dev/null 2>&1; then
-            echo "::error::Gateway 'public' not found. Install the Gateway phase charts first (README, 4. Gateway), then re-run this workflow."
+            echo "::error::Gateway 'public' not found. Install the platform charts first (README, Getting started, step 4), then re-run this workflow."
             exit 1
           fi
 
